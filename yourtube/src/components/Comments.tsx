@@ -1,227 +1,196 @@
-import React, { useEffect, useState } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
-import { Textarea } from "./ui/textarea";
-import { Button } from "./ui/button";
-import { formatDistanceToNow } from "date-fns";
-import { useUser } from "@/lib/AuthContext";
-import axiosInstance from "@/lib/axiosinstance";
-interface Comment {
-  _id: string;
-  videoid: string;
-  userid: string;
-  commentbody: string;
-  usercommented: string;
-  commentedon: string;
-}
-const Comments = ({ videoId }: any) => {
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [newComment, setNewComment] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
-  const { user } = useUser();
-  const [loading, setLoading] = useState(true);
-  const fetchedComments = [
-    {
-      _id: "1",
-      videoid: videoId,
-      userid: "1",
-      commentbody: "Great video! Really enjoyed watching this.",
-      usercommented: "John Doe",
-      commentedon: new Date(Date.now() - 3600000).toISOString(),
-    },
-    {
-      _id: "2",
-      videoid: videoId,
-      userid: "2",
-      commentbody: "Thanks for sharing this amazing content!",
-      usercommented: "Jane Smith",
-      commentedon: new Date(Date.now() - 7200000).toISOString(),
-    },
-  ];
-  useEffect(() => {
-    loadComments();
-  }, [videoId]);
+"use client";
 
-  const loadComments = async () => {
-    try {
-      const res = await axiosInstance.get(`/comment/${videoId}`);
-      setComments(res.data);
-    } catch (error) {
-      console.log(error);
-    } finally {
-      setLoading(false);
-    }
-  };
-  if (loading) {
-    return <div>Loading history...</div>;
-  }
-  const handleSubmitComment = async () => {
-    if (!user || !newComment.trim()) return;
+import { useState } from "react";
 
-    setIsSubmitting(true);
-    try {
-      const res = await axiosInstance.post("/comment/postcomment", {
-        videoid: videoId,
-        userid: user._id,
-        commentbody: newComment,
-        usercommented: user.name,
-      });
-      if (res.data.comment) {
-        const newCommentObj: Comment = {
-          _id: Date.now().toString(),
-          videoid: videoId,
-          userid: user._id,
-          commentbody: newComment,
-          usercommented: user.name || "Anonymous",
-          commentedon: new Date().toISOString(),
-        };
-        setComments([newCommentObj, ...comments]);
-      }
-      setNewComment("");
-    } catch (error) {
-      console.error("Error adding comment:", error);
-    } finally {
-      setIsSubmitting(false);
-    }
+const Comments = ({ videoId }: { videoId?: string }) => {
+  const [comments, setComments] = useState<any[]>([]);
+  const [text, setText] = useState("");
+
+  /* ✅ COMMENT VALIDATION (NO SPECIAL CHARS) */
+  const isValid = (t: string) => {
+    const regex = /^[\p{L}\p{N}\s.,!?]+$/u;
+    return regex.test(t.trim());
   };
 
-  const handleEdit = (comment: Comment) => {
-    setEditingCommentId(comment._id);
-    setEditText(comment.commentbody);
-  };
-
-  const handleUpdateComment = async () => {
-    if (!editText.trim()) return;
+  /* 📍 GET USER CITY */
+  const getLocation = async () => {
     try {
-      const res = await axiosInstance.post(
-        `/comment/editcomment/${editingCommentId}`,
-        { commentbody: editText }
+      const pos = await new Promise<GeolocationPosition>((res, rej) =>
+        navigator.geolocation.getCurrentPosition(res, rej)
       );
-      if (res.data) {
-        setComments((prev) =>
-          prev.map((c) =>
-            c._id === editingCommentId ? { ...c, commentbody: editText } : c
-          )
-        );
-        setEditingCommentId(null);
-        setEditText("");
-      }
-    } catch (error) {
-      console.log(error);
+
+      const { latitude, longitude } = pos.coords;
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+      );
+      const d = await r.json();
+
+      return (
+        d.address.city ||
+        d.address.town ||
+        d.address.village ||
+        "Unknown"
+      );
+    } catch {
+      return "Location unavailable";
     }
   };
 
-  const handleDelete = async (id: string) => {
-    try {
-      const res = await axiosInstance.delete(`/comment/deletecomment/${id}`);
-      if (res.data.comment) {
-        setComments((prev) => prev.filter((c) => c._id !== id));
-      }
-    } catch (error) {
-      console.log(error);
-    }
+  /* 🌐 TRANSLATION */
+  const translateText = async (text: string, lang: string) => {
+    const r = await fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(
+        text
+      )}`
+    );
+    const d = await r.json();
+    return d[0].map((x: any) => x[0]).join("");
   };
+
+  /* ➕ ADD COMMENT */
+  const addComment = async () => {
+    if (!text.trim() || !isValid(text)) {
+      alert("❌ Special characters are not allowed");
+      return;
+    }
+
+    const city = await getLocation();
+
+    setComments((prev) => [
+      {
+        id: Date.now(),
+        text,
+        original: text,
+        city,
+        likes: 0,
+        dislikes: 0,
+      },
+      ...prev,
+    ]);
+
+    setText("");
+  };
+
+  /* 👍 👎 HANDLE REACTION */
+  const react = (id: number, type: "like" | "dislike") => {
+    setComments((prev) =>
+      prev
+        .map((c) => {
+          if (c.id !== id) return c;
+
+          const updated = {
+            ...c,
+            likes: type === "like" ? c.likes + 1 : c.likes,
+            dislikes: type === "dislike" ? c.dislikes + 1 : c.dislikes,
+          };
+
+          return updated;
+        })
+        // ❌ AUTO REMOVE IF DISLIKES >= 2
+        .filter((c) => c.dislikes < 2)
+    );
+  };
+
   return (
-    <div className="space-y-6">
-      <h2 className="text-xl font-semibold">{comments.length} Comments</h2>
+    <div className="mt-8 max-w-3xl">
+      <h3 className="text-lg font-semibold mb-4">Comments</h3>
 
-      {user && (
-        <div className="flex gap-4">
-          <Avatar className="w-10 h-10">
-            <AvatarImage src={user.image || ""} />
-            <AvatarFallback>{user.name?.[0] || "U"}</AvatarFallback>
-          </Avatar>
-          <div className="flex-1 space-y-2">
-            <Textarea
-              placeholder="Add a comment..."
-              value={newComment}
-              onChange={(e: any) => setNewComment(e.target.value)}
-              className="min-h-[80px] resize-none border-0 border-b-2 rounded-none focus-visible:ring-0"
-            />
-            <div className="flex gap-2 justify-end">
-              <Button
-                variant="ghost"
-                onClick={() => setNewComment("")}
-                disabled={!newComment.trim()}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleSubmitComment}
-                disabled={!newComment.trim() || isSubmitting}
-              >
-                Comment
-              </Button>
-            </div>
-          </div>
+      {/* INPUT */}
+      <div className="bg-white border rounded-xl p-4 shadow-sm">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Add a comment..."
+          rows={3}
+          className="w-full border rounded-lg p-3 resize-none outline-none focus:border-blue-500"
+        />
+
+        <div className="flex justify-end mt-3">
+          <button
+            onClick={addComment}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-full text-sm"
+          >
+            Comment
+          </button>
         </div>
-      )}
-      <div className="space-y-4">
-        {comments.length === 0 ? (
-          <p className="text-sm text-gray-500 italic">
-            No comments yet. Be the first to comment!
-          </p>
-        ) : (
-          comments.map((comment) => (
-            <div key={comment._id} className="flex gap-4">
-              <Avatar className="w-10 h-10">
-                <AvatarImage src="/placeholder.svg?height=40&width=40" />
-                <AvatarFallback>{comment.usercommented[0]}</AvatarFallback>
-              </Avatar>
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="font-medium text-sm">
-                    {comment.usercommented}
-                  </span>
-                  <span className="text-xs text-gray-600">
-                    {formatDistanceToNow(new Date(comment.commentedon))} ago
-                  </span>
-                </div>
+      </div>
 
-                {editingCommentId === comment._id ? (
-                  <div className="space-y-2">
-                    <Textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                    />
-                    <div className="flex gap-2 justify-end">
-                      <Button
-                        onClick={handleUpdateComment}
-                        disabled={!editText.trim()}
-                      >
-                        Save
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setEditingCommentId(null);
-                          setEditText("");
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <p className="text-sm">{comment.commentbody}</p>
-                    {comment.userid === user?._id && (
-                      <div className="flex gap-2 mt-2 text-sm text-gray-500">
-                        <button onClick={() => handleEdit(comment)}>
-                          Edit
-                        </button>
-                        <button onClick={() => handleDelete(comment._id)}>
-                          Delete
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
+      {/* COMMENTS LIST */}
+      <div className="mt-6 space-y-6">
+        {comments.map((c) => (
+          <div key={c.id} className="flex gap-4 border-b pb-6">
+            {/* AVATAR */}
+            <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center font-semibold">
+              U
+            </div>
+
+            {/* BODY */}
+            <div className="flex-1">
+              <p className="text-xs text-gray-500">
+                User • {c.city}
+              </p>
+
+              <p className="mt-1 text-sm whitespace-pre-line">
+                {c.text}
+              </p>
+
+              {/* ACTIONS */}
+              <div className="flex items-center gap-4 mt-2 text-sm text-gray-600">
+                <button
+                  onClick={() => react(c.id, "like")}
+                  className="hover:text-black"
+                >
+                  👍 {c.likes}
+                </button>
+
+                <button
+                  onClick={() => react(c.id, "dislike")}
+                  className="hover:text-black"
+                >
+                  👎 {c.dislikes}
+                </button>
+
+                <select
+                  className="border rounded px-2 py-1 text-xs"
+                  onChange={async (e) => {
+                    const lang = e.target.value;
+
+                    if (lang === "en") {
+                      setComments((prev) =>
+                        prev.map((x) =>
+                          x.id === c.id
+                            ? { ...x, text: x.original }
+                            : x
+                        )
+                      );
+                      return;
+                    }
+
+                    const translated = await translateText(
+                      c.original,
+                      lang
+                    );
+
+                    setComments((prev) =>
+                      prev.map((x) =>
+                        x.id === c.id
+                          ? { ...x, text: translated }
+                          : x
+                      )
+                    );
+                  }}
+                >
+                  <option value="en">English</option>
+                  <option value="hi">Hindi</option>
+                  <option value="mr">Marathi</option>
+                  <option value="ta">Tamil</option>
+                  <option value="es">Spanish</option>
+                  <option value="fr">French</option>
+                </select>
               </div>
             </div>
-          ))
-        )}
+          </div>
+        ))}
       </div>
     </div>
   );

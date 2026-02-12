@@ -1,40 +1,52 @@
+"use client";
+
 import Link from "next/link";
-import Image from "next/image";
 import { formatDistanceToNow } from "date-fns";
 
-interface RelatedVideosProps {
-  videos: Array<{
-    _id: string;
-    videotitle: string;
-    videochanel: string;
-    views: number;
-    createdAt: string;
-  }>;
+interface Props {
+  videos: any[];
 }
-const vid = "/video/vdo.mp4";
-export default function RelatedVideos({ videos }: RelatedVideosProps) {
+
+export default function RelatedVideos({ videos }: Props) {
+  const getTimeAgo = (createdAt?: string) => {
+    if (!createdAt) return "Recently uploaded";
+
+    const date = new Date(createdAt);
+    if (isNaN(date.getTime())) return "Recently uploaded";
+
+    return `${formatDistanceToNow(date)} ago`;
+  };
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
+      <h3 className="font-semibold mb-2">Up next</h3>
+
       {videos.map((video) => (
         <Link
-          key={video._id}
           href={`/watch/${video._id}`}
-          className="flex gap-2 group"
+          key={video._id}
+          className="flex gap-3 hover:bg-gray-100 p-2 rounded-lg"
         >
-          <div className="relative w-40 aspect-video bg-gray-100 rounded overflow-hidden flex-shrink-0">
-            <video
-              src={vid}
-              className="object-cover group-hover:scale-105 transition-transform duration-200"
-            />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-medium text-sm line-clamp-2 group-hover:text-blue-600">
+          {/* Thumbnail */}
+          <img
+            src={video.thumbnail}
+            alt={video.videotitle}
+            className="w-40 h-24 rounded-lg object-cover bg-gray-200"
+          />
+
+          {/* Info */}
+          <div className="flex-1">
+            <p className="text-sm font-medium line-clamp-2">
               {video.videotitle}
-            </h3>
-            <p className="text-xs text-gray-600 mt-1">{video.videochanel}</p>
-            <p className="text-xs text-gray-600">
-              {video.views.toLocaleString()} views •{" "}
-              {formatDistanceToNow(new Date(video.createdAt))} ago
+            </p>
+
+            <p className="text-xs text-gray-600 mt-1">
+              {video.channel}
+            </p>
+
+            <p className="text-xs text-gray-500">
+              {Number(video.views || 0).toLocaleString()} views •{" "}
+              {getTimeAgo(video.createdAt)}
             </p>
           </div>
         </Link>
